@@ -122,10 +122,15 @@ app(Onboarding::class)->renew('pos-1', $otp);  // new key, new certificate reque
 ```php
 $note = $zatca->creditNote($invoice, $noteData, 'Customer returned one item');   // refund or price reduction
 $note = $zatca->debitNote($invoice, $noteData, 'Delivery was not invoiced');     // extra charge
+$note = $zatca->creditNote([$march, $april], $noteData, 'Volume discount');       // one note over several invoices
 dispatch(new SubmitInvoice($note));
 ```
 
-A note goes into the same unit's chain as its invoice, takes the invoice's kind (so it is reported or cleared the same way), references the invoice's number, and carries the reason ZATCA requires. A note against a rejected standard invoice is refused, since it never became a tax invoice; a rejected simplified invoice can be cancelled with a credit note.
+`$invoice` is the stored invoice the package issued, so however long ago it was issued, load it (for example by the UUID you kept on the order) and pass it in. A note goes into the same unit's chain as its invoices, takes their kind (so it is reported or cleared the same way), references each invoice's number, and carries the reason ZATCA requires. Invoices for one note must share a unit and a kind.
+
+The note's amount is whatever lines and totals `$noteData` carries: for a partial refund, list only the returned item or the shipping line. ZATCA sets no limit on how much a note may credit, so keeping refunds within what was paid is up to your app.
+
+A note against a rejected standard invoice is refused, since it never became a tax invoice; a rejected simplified invoice can be cancelled with a credit note.
 
 ### Never miss the 24-hour window
 

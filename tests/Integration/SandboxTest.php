@@ -45,6 +45,30 @@ it('onboards a unit, then issues, reports and clears invoices', function () {
         ->and($afterRenewal->status)->toBe('reported', json_encode($afterRenewal->zatca_response));
 });
 
+it('accepts a partial refund of one line, and one note covering several invoices', function () {
+    $onboarding = app(Onboarding::class);
+    $onboarding->start('sandbox-3', details(), '123345');
+    $onboarding->complete('sandbox-3', [Invoices::standard(), Invoices::simplified()]);
+    $zatca = app(Zatca::class);
+    // Only the pen line (102.00 + 15.30 VAT) is refunded.
+    $penOnly = fn (array $data) => [...$data,
+        'taxTotal' => ['taxAmount' => 15.30, 'subTotals' => [['taxableAmount' => 102.00, 'taxAmount' => 15.30, 'taxCategory' => ['id' => 'S', 'percent' => 15, 'taxScheme' => ['id' => 'VAT']]]]],
+        'legalMonetaryTotal' => ['lineExtensionAmount' => 102.00, 'taxExclusiveAmount' => 102.00, 'taxInclusiveAmount' => 117.30, 'prepaidAmount' => 0, 'payableAmount' => 117.30, 'allowanceTotalAmount' => 0],
+        'invoiceLines' => [[...$data['invoiceLines'][1], 'id' => 1]],
+    ];
+
+    $sale = $zatca->submit($zatca->issue('sandbox-3', [...Invoices::simplified(), 'id' => 'INV-31']))->fresh();
+    $partial = $zatca->submit($zatca->creditNote($sale, [...$penOnly(Invoices::simplified()), 'id' => 'CN-31'], 'Customer returned the pen'))->fresh();
+
+    $b2bFirst = $zatca->submit($zatca->issue('sandbox-3', [...Invoices::standard(), 'id' => 'INV-32']))->fresh();
+    $b2bSecond = $zatca->submit($zatca->issue('sandbox-3', [...Invoices::standard(), 'id' => 'INV-33']))->fresh();
+    $combined = $zatca->submit($zatca->creditNote([$b2bFirst, $b2bSecond], [...$penOnly(Invoices::standard()), 'id' => 'CN-32'], 'Pen price reduced on INV-32 and INV-33'))->fresh();
+
+    expect($partial->status)->toBe('reported', json_encode($partial->zatca_response))
+        ->and($combined->status)->toBe('cleared', json_encode($combined->zatca_response))
+        ->and($combined->cleared_xml)->toContain('INV-32')->toContain('INV-33');
+});
+
 it('keeps the chain going after ZATCA rejects an invoice, as its guideline requires', function () {
     $onboarding = app(Onboarding::class);
     $onboarding->start('sandbox-2', details(), '123345');

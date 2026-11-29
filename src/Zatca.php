@@ -60,43 +60,59 @@ class Zatca
     }
 
     /**
-     * A credit note against $original (a refund or price reduction), in the same unit's chain, of the same
-     * kind (standard or simplified) and referencing the original's invoice number.
+     * A credit note (a refund or price reduction) against $original, or against several invoices at once,
+     * in the same unit's chain, of the same kind (standard or simplified) and referencing each original's
+     * invoice number. The amount is whatever lines and totals $note carries, so a partial refund lists only
+     * what is refunded.
      *
+     * @param  Invoice|list<Invoice>  $original
      * @param  array<string, mixed>  $note  the note's own data: its number, lines and totals
      */
-    public function creditNote(Invoice $original, array $note, string $reason): Invoice
+    public function creditNote(Invoice|array $original, array $note, string $reason): Invoice
     {
-        return $this->note('credit', $original, $note, $reason);
+        return $this->note('credit', is_array($original) ? $original : [$original], $note, $reason);
     }
 
     /**
-     * A debit note against $original (an extra charge), like creditNote().
+     * A debit note (an extra charge), like creditNote().
      *
+     * @param  Invoice|list<Invoice>  $original
      * @param  array<string, mixed>  $note
      */
-    public function debitNote(Invoice $original, array $note, string $reason): Invoice
+    public function debitNote(Invoice|array $original, array $note, string $reason): Invoice
     {
-        return $this->note('debit', $original, $note, $reason);
+        return $this->note('debit', is_array($original) ? $original : [$original], $note, $reason);
     }
 
-    /** @param  array<string, mixed>  $note */
-    private function note(string $type, Invoice $original, array $note, string $reason): Invoice
+    /**
+     * @param  list<Invoice>  $originals
+     * @param  array<string, mixed>  $note
+     */
+    private function note(string $type, array $originals, array $note, string $reason): Invoice
     {
         if (trim($reason) === '') {
             throw new InvalidArgumentException('A credit or debit note needs a reason (ZATCA rule KSA-10).');
         }
-        // A rejected simplified invoice was already given to the buyer, so ZATCA lets a credit note cancel it.
-        if ($original->status === 'rejected' && $original->isStandard()) {
-            throw new InvalidArgumentException("Invoice {$original->uuid} was not cleared by ZATCA, so it is not a tax invoice; correct it with a new invoice, not a note.");
+        $first = $originals[0] ?? throw new InvalidArgumentException('A credit or debit note must reference at least one original invoice.');
+        foreach ($originals as $original) {
+            if ($original->unit !== $first->unit) {
+                throw new InvalidArgumentException('The original invoices of one note must all come from the same unit.');
+            }
+            if ($original->isStandard() !== $first->isStandard()) {
+                throw new InvalidArgumentException('The original invoices of one note must all be standard or all simplified.');
+            }
+            // A rejected simplified invoice was already given to the buyer, so ZATCA lets a credit note cancel it.
+            if ($original->status === 'rejected' && $original->isStandard()) {
+                throw new InvalidArgumentException("Invoice {$original->uuid} was not cleared by ZATCA, so it is not a tax invoice; correct it with a new invoice, not a note.");
+            }
         }
 
         $paymentMeans = is_array($note['paymentMeans'] ?? null) ? $note['paymentMeans'] : ['code' => '10'];
-        $note['invoiceType'] = ['invoice' => $original->isStandard() ? 'standard' : 'simplified', 'type' => $type];
-        $note['billingReferences'] = [['id' => $original->number()]];
+        $note['invoiceType'] = ['invoice' => $first->isStandard() ? 'standard' : 'simplified', 'type' => $type];
+        $note['billingReferences'] = array_map(fn (Invoice $original) => ['id' => $original->number()], $originals);
         $note['paymentMeans'] = [...$paymentMeans, 'note' => $reason]; // ZATCA reads the reason from the instruction note
 
-        return $this->issue($original->unit, $note);
+        return $this->issue($first->unit, $note);
     }
 
     /**

@@ -86,6 +86,46 @@ it('cancels a rejected simplified invoice with a credit note, as ZATCA allows (g
     expect(xpath($note->xml)->evaluate('string(//cac:BillingReference//cbc:ID)'))->toBe('INV-7');
 });
 
+it('credits several invoices with one note, referencing each of them (ZATCA detailed guidelines, 4.3)', function () {
+    $first = $this->zatca->issue('pos-1', [...Invoices::simplified(), 'id' => 'INV-1']);
+    $second = $this->zatca->issue('pos-1', [...Invoices::simplified(), 'id' => 'INV-2']);
+
+    $note = $this->zatca->creditNote([$first, $second], [...Invoices::simplified(), 'id' => 'CN-1'], 'Volume discount for November');
+
+    $xml = xpath($note->xml);
+    expect($xml->evaluate('count(//cac:BillingReference)'))->toBe(2.0)
+        ->and($xml->evaluate('string(//cac:BillingReference[1]//cbc:ID)'))->toBe('INV-1')
+        ->and($xml->evaluate('string(//cac:BillingReference[2]//cbc:ID)'))->toBe('INV-2')
+        ->and($note->isStandard())->toBeFalse();
+});
+
+it('refuses a note without an original invoice (VAT Implementing Regulations, article 54)', function () {
+    $this->zatca->creditNote([], Invoices::simplified(), 'Refund');
+})->throws(InvalidArgumentException::class, 'A credit or debit note must reference at least one original invoice.');
+
+it('refuses a note over invoices of different units, since a note joins one unit\'s chain', function () {
+    Unit::where('unit', 'pos-1')->firstOrFail()->replicate()->fill(['unit' => 'pos-2'])->save();
+    $first = $this->zatca->issue('pos-1', Invoices::simplified());
+    $second = $this->zatca->issue('pos-2', Invoices::simplified());
+
+    $this->zatca->creditNote([$first, $second], Invoices::simplified(), 'Refund');
+})->throws(InvalidArgumentException::class, 'The original invoices of one note must all come from the same unit.');
+
+it('refuses a note over standard and simplified invoices together, since a note takes its originals\' kind', function () {
+    $standard = $this->zatca->issue('pos-1', Invoices::standard());
+    $simplified = $this->zatca->issue('pos-1', Invoices::simplified());
+
+    $this->zatca->creditNote([$standard, $simplified], Invoices::standard(), 'Refund');
+})->throws(InvalidArgumentException::class, 'The original invoices of one note must all be standard or all simplified.');
+
+it('refuses a note when any of its standard originals was rejected', function () {
+    $cleared = $this->zatca->issue('pos-1', Invoices::standard());
+    $rejected = $this->zatca->issue('pos-1', Invoices::standard());
+    $rejected->update(['status' => 'rejected']);
+
+    $this->zatca->creditNote([$cleared, $rejected], Invoices::standard(), 'Refund');
+})->throws(InvalidArgumentException::class, 'was not cleared by ZATCA, so it is not a tax invoice');
+
 it('keeps the invoice\'s other payment details on a note', function () {
     $original = $this->zatca->issue('pos-1', Invoices::simplified());
 

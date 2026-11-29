@@ -6,6 +6,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-29
+
+### Added
+
+- One credit or debit note can cover several invoices: `creditNote([$a, $b], ...)` references each of them, as ZATCA's E-Invoicing Detailed Guidelines (section 4.3) allow. The invoices must share a unit and a kind.
+- Sandbox scenario: a partial refund of one line is reported, and a standard credit note over two invoices is cleared.
+
 ## [1.1.0] - 2026-11-28
 
 ### Added
@@ -77,7 +84,8 @@ First release. Every feature below passes ZATCA's developer sandbox end to end.
 - A README recipe, run as a test, for booking issued invoices in laravel-ledger.
 - An opt-in integration test (`ZATCA_SANDBOX=1`) that runs the whole flow against ZATCA's sandbox.
 
-[Unreleased]: https://github.com/arkhan0072-dev/laravel-zatca/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/arkhan0072-dev/laravel-zatca/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/arkhan0072-dev/laravel-zatca/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/arkhan0072-dev/laravel-zatca/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/arkhan0072-dev/laravel-zatca/compare/v0.3.0...v1.0.0
 [0.3.0]: https://github.com/arkhan0072-dev/laravel-zatca/compare/v0.2.0...v0.3.0
